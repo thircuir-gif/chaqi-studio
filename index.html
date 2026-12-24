@@ -110,6 +110,10 @@ tr.pick td{color:var(--jade);font-weight:700}
 .caprow input{width:72px;padding:4px 6px;border:1px solid var(--line,#ddd);border-radius:6px;background:transparent;color:inherit;font:inherit}
 .caprow select{padding:3px 4px;border:1px solid var(--line,#ddd);border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:12px}
 
+.locknote{position:absolute;left:12px;bottom:56px;max-width:min(420px,60%);z-index:5;display:flex;flex-direction:column;align-items:flex-start;gap:4px;background:color-mix(in srgb,var(--amber) 22%,var(--stage));color:#f3efe8}
+.libundo{background:var(--soft);border-radius:6px}
+.locknote .btn{color:#1f1d1a;background:#fbfaf7}
+
 [hidden]{display:none!important}
 body{font-family:Figtree,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 .tabs{grid-template-columns:repeat(6,1fr);margin-top:8px}
@@ -134,7 +138,7 @@ body{font-family:Figtree,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-u
 
 <div class="app">
   <aside class="side">
-    <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M20 21 Q32 9 44 21 Z" fill="var(--jade)"/><rect x="28.5" y="8" width="7" height="4" rx="1.5" fill="var(--jade)"/><path d="M11 24 H53 C51 37 45 45 38.5 47.5 H25.5 C19 45 13 37 11 24 Z" fill="var(--jade)"/><rect x="9" y="51" width="46" height="4.5" rx="2.2" fill="var(--ink)"/></svg><b data-i18n="app">Chaqi</b><input id="name" aria-label="Design name" value=""><button class="lang" id="lang" aria-label="Language / 语言">中文</button></div>
+    <div class="brand"><svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><path d="M20 21 Q32 9 44 21 Z" fill="var(--jade)"/><rect x="28.5" y="8" width="7" height="4" rx="1.5" fill="var(--jade)"/><path d="M11 24 H53 C51 37 45 45 38.5 47.5 H25.5 C19 45 13 37 11 24 Z" fill="var(--jade)"/><rect x="9" y="51" width="46" height="4.5" rx="2.2" fill="var(--ink)"/></svg><b data-i18n="app">Chaqi</b><input id="name" aria-label="Design name" value="" autocomplete="off"><button class="lang" id="lang" aria-label="Language / 语言">中文</button></div>
     <div class="top">
       <div class="seg" id="kind"><button data-v="cup" data-i18n="kCup">Teacup</button><button data-v="gaiwan" data-i18n="kGaiwan">Gaiwan</button><button data-v="set" data-i18n="kSet">Set</button></div>
       <div class="seg" id="piece" hidden></div>
@@ -234,7 +238,7 @@ body{font-family:Figtree,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-u
         <div class="seg" id="moldMode"><button data-v="auto" data-i18n="mAuto">Auto parts</button><button data-v="fixed" data-i18n="mFixed">Choose parts</button></div>
         <div id="sl-mold"></div>
         <div class="seg" id="seamMode" style="margin-top:8px"><button data-v="curved" data-i18n="sCurved">Follow the form</button><button data-v="straight" data-i18n="sStraight">Straight</button></div>
-        <label class="check"><input type="checkbox" id="adapt"> <span data-i18n="adapt">Fill undercuts (adds clay only where a part would lock)</span></label>
+        <p class="note" data-i18n="adaptAlways">Undercut protection is always on: where a part would lock, a little clay is added there only.</p>
         <div id="adaptMsg"></div>
         <div class="sub" data-i18n="hBase">Base plate takes</div>
         <div class="seg" id="baseTo"><button data-v="foot" data-i18n="btFoot">Foot ring</button><button data-v="ledge" data-i18n="btLedge">Foot + underside</button><button data-v="height" data-i18n="btHeight">Up to a height</button></div>
@@ -307,6 +311,7 @@ body{font-family:Figtree,"Noto Sans SC","PingFang SC","Microsoft YaHei",system-u
     <div class="legend" id="legend" hidden></div>
     <div class="show vtools" id="vtools"><button data-v="plinth" data-i18n="vtPlinth" aria-pressed="true">Plinth</button><button data-v="below" data-i18n="vtBelow">From below</button><button data-v="spin" data-i18n="vtSpin" aria-pressed="false">360°</button></div>
     <div class="show" id="show" hidden><button data-v="set" data-i18n="shSet">Set</button><button data-v="apart" data-i18n="shApart">Apart</button><button data-v="piece" data-i18n="shPiece">This piece</button></div>
+    <div class="locknote warn" id="lockNote" hidden></div>
     <div class="busy" id="busy" hidden></div>
   </main>
 </div>
@@ -352,7 +357,7 @@ const PIECE = {
   face: 0, faceDir: 0, faceSoft: .3, faceB: 'smooth', faceBAmt: 1,
   bandBase: 'asis', bandMid: 'asis', bandTop: 'asis', bandLow: .3, bandHigh: .7, bandSoft: .08,
   asym: 0, asymSeed: 1, asymShape: false,
-  moldMode: 'auto', moldParts: 2, moldMax: 7, seamMode: 'curved', seamRotation: 0, adapt: false,
+  moldMode: 'auto', moldParts: 2, moldMax: 7, seamMode: 'curved', seamRotation: 0, adapt: true,
   baseTo: 'ledge', baseZ: 0, spareHeight: 15, seamMarks: true,
   floor: 2.2, innerRound: 5, insideFollows: true, sprueD: 8, funnelD: 26, funnelH: 12, // solid casting: floor thickness over the foot, inside fillet, sprue and funnel (print mm)
 };
@@ -1475,7 +1480,9 @@ const LANG = {
   moldIntroDrain: ['Side parts pull outward and a shaped base plate carries the foot. Pour and drain through the spare on the rim.', '侧模向外脱，底模带足部。经口沿浇口注浆、倒浆。'],
   mAuto: ['Auto parts', '自动分模'], mFixed: ['Choose parts', '指定块数'], sCurved: ['Follow the form', '随形分模线'], sStraight: ['Straight', '直线分模'],
   moldMax: ['Most side parts', '最多侧模'], moldParts: ['Side parts', '侧模块数'], seamRotation: ['Seam rotation', '分模线角度'], draft: ['Min draft angle', '最小拔模斜度'],
-  adapt: ['Fill undercuts (adds clay only where a part would lock)', '填补倒扣（仅在会卡模处加泥）'],
+  adaptAlways: ['Undercut protection is always on: where a part would lock, a little clay is added there only.', '防倒扣始终开启：只在会卡模之处少量加泥。'],
+  lockOld: ['This design was saved without undercut protection: {0}% of its surface would lock in the mold.', '此设计保存时未开启防倒扣：{0}% 的表面会卡模。'], lockFix: ['Correct it', '修正'],
+  libRemoved: ['Removed “{0}”.', '已删除“{0}”。'], libUndo: ['Undo', '撤销'], untitled: ['Untitled', '未命名'],
   hBase: ['Base plate takes', '底模范围'], btFoot: ['Foot ring', '圈足'], btLedge: ['Foot + underside', '足与底面'], btHeight: ['Up to a height', '到指定高度'], baseZ: ['Base plate height', '底模高度'],
   hSprue: ['Sprue and funnel (print mm)', '注浆口与漏斗（打印尺寸）'], sprueD: ['Sprue', '注浆口径'], funnelD: ['Funnel', '漏斗口径'], funnelH: ['Funnel depth', '漏斗深'],
   hSpare: ['Pour spare', '浇口'], spareHeight: ['Spare height (print)', '浇口高度（打印）'], marks: ['Guide ridges on the pour spare', '浇口上的分模线标记'],
@@ -1597,6 +1604,27 @@ const STYLE_KEYS = ['footLobes', 'footRipple', 'footTwist', 'footWave', 'footWav
 const GROUPS = { cup: [['cup']], gaiwan: [['saucer', 'bowl', 'lid']], set: [['coaster', 'cup'], ['pitcher'], ['saucer', 'bowl', 'lid']] };
 const groupOf = (n, d = P) => GROUPS[d.kind].find(g => g.includes(n)) || [n];
 const cur = () => P.pieces[P.active];
+// the current design is kept in the browser, so a page refresh reopens it; a damaged or outdated copy falls back to the normal start
+const CK = 'chaqi-current-v1';
+function cleanDesign(d) {
+  if (!d || typeof d !== 'object' || !KIND_NAMES[d.kind] || !d.pieces || typeof d.pieces !== 'object') return null;
+  const out = { v: 1, kind: d.kind, name: typeof d.name === 'string' ? d.name : '', preset: typeof d.preset === 'string' && (d.kind === 'gaiwan' ? findGaiwan(d.preset) : findCup(d.preset)) ? d.preset : null,
+    g: { ...TC.GLOBAL, ...(d.g && typeof d.g === 'object' ? d.g : {}) }, fit: { ...TC.FIT, ...(d.fit && typeof d.fit === 'object' ? d.fit : {}) }, match: { ...(d.match && typeof d.match === 'object' ? d.match : {}) }, pieces: {}, exportRes: ['std', 'fine', 'ultra'].includes(d.exportRes) ? d.exportRes : 'std' };
+  for (const n of KIND_NAMES[d.kind]) {
+    const c = d.pieces[n]; if (!c || typeof c !== 'object') return null;
+    const q = { ...PK, ...c };
+    if (!Array.isArray(q.profile) || q.profile.length !== TC.KN || !q.profile.every(v => Number.isFinite(+v))) return null;
+    for (const k in PK) if (typeof PK[k] === 'number' && !Number.isFinite(+q[k])) return null;
+    out.pieces[n] = normPiece(q);
+  }
+  out.active = KIND_NAMES[d.kind].includes(d.active) ? d.active : KIND_NAMES[d.kind][0];
+  if (!out.name) out.name = t('untitled');
+  return out;
+}
+{ try { const s = localStorage.getItem(CK); const d = s && cleanDesign(JSON.parse(s)); if (d) P = d; } catch (e) { } }
+let saveT = 0;
+const saveCurrent = () => { clearTimeout(saveT); try { localStorage.setItem(CK, JSON.stringify(P)); } catch (e) { } };
+addEventListener('pagehide', saveCurrent);
 let EFF = null;
 function effective() {
   const G = P.g;
@@ -1681,7 +1709,6 @@ $('#follow').addEventListener('change', e => { cur().insideFollows = e.target.ch
 $('#match').addEventListener('change', e => { P.match[P.active] = e.target.checked; pushHistory(); syncUI(); change('match'); });
 $('#autoWell').addEventListener('change', e => { P.fit.autoWell = e.target.checked; pushHistory(); syncUI(); change('fit'); });
 $('#seamMarks').addEventListener('change', e => { cur().seamMarks = e.target.checked; pushHistory(); change('mold'); });
-$('#adapt').addEventListener('change', e => { cur().adapt = e.target.checked; pushHistory(); change('mold'); });
 $('#name').addEventListener('change', e => { P.name = e.target.value.trim() || t('untitled'); });
 
 function setSeg(sel, v) { $$(sel + ' button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v))); }
@@ -1799,7 +1826,7 @@ function syncUI() {
   $('#show').hidden = !gw; setSeg('#show', show);
   setSeg('#finish', c.smoothness >= .85 ? '1' : c.smoothness >= .45 ? '0.6' : c.smoothness <= .3 ? '0.25' : null);
   setSeg('#moldMode', c.moldMode); setSeg('#seamMode', c.seamMode); setSeg('#res', P.exportRes); setSeg('#baseTo', c.baseTo); setSeg('#castMode', P.g.castMode);
-  $('#adapt').checked = !!c.adapt; $('#seamMarks').checked = c.seamMarks !== false;
+  $('#seamMarks').checked = c.seamMarks !== false;
   $('#r-moldParts').hidden = c.moldMode !== 'fixed'; $('#r-seamRotation').hidden = c.moldMode !== 'fixed'; $('#r-moldMax').hidden = c.moldMode === 'fixed';
   $('#r-baseZ').hidden = c.baseTo !== 'height';
   $('#sprueBox').hidden = !solid; $('#spareBox').hidden = solid; $('#insideBox').hidden = !solid;
@@ -1960,6 +1987,7 @@ function lightColors(m) { // thin wall glows warm, thick wall stays dark
 // ---------- update pipeline ----------
 let pend = false, fine = true, anTimer = 0;
 function change(what, dragging) {
+  clearTimeout(saveT); saveT = setTimeout(saveCurrent, 400);
   EFF = null; normPieces(); updTotal();
   if (what !== 'all' && what !== 'piece' && P.preset && !['mold', 'cast', 'shrink', 'plasterWall', 'draft', 'moldMax', 'moldParts', 'seamRotation', 'baseZ', 'sprueD', 'funnelD', 'funnelH', 'spareHeight'].includes(what)) { P.preset = null; if (!P.name.endsWith(t('edited'))) { P.name += t('edited'); $('#name').value = P.name; } }
   if (what === 'all' || what === 'piece') { buildPresets(); buildSliders(); syncUI(); }
@@ -2139,7 +2167,11 @@ function updateMoldPanel() {
   const slip = solid ? fv : fv * .6;
   $('#plaster').innerHTML = `<span>${esc(t('plCottle'))}</span><span>Ø${Math.round(mi.Rc * 2)} × ${Math.round(mi.Hm)} mm</span><span>${esc(t('plPlaster'))}</span><span>${(slurry * .926).toFixed(2)} kg</span><span>${esc(t('plWater'))}</span><span>${(slurry * .648).toFixed(2)} L</span><span>${esc(t('plSlip'))}</span><span>${(slip * 1000).toFixed(0)} ml</span>`;
   const c = cur();
-  $('#adaptMsg').innerHTML = c.adapt ? (an.before > .05 ? `<div class="ok">${esc(t('adaptOk', an.before.toFixed(2), an.lockPct.toFixed(2), an.added.toFixed(1)))}</div>` : `<p class="note">${esc(t('adaptNone'))}</p>`) : (an.lockPct > .05 ? `<div class="warn">${esc(t('adaptWarn', an.lockPct.toFixed(2), an.seams.N))}</div>` : '');
+  const fixBtn = `<button class="btn" data-fixlock style="margin-top:6px">${esc(t('lockFix'))}</button>`;
+  $('#adaptMsg').innerHTML = c.adapt !== false ? (an.before > .05 ? `<div class="ok">${esc(t('adaptOk', an.before.toFixed(2), an.lockPct.toFixed(2), an.added.toFixed(1)))}</div>` : `<p class="note">${esc(t('adaptNone'))}</p>`) : (an.lockPct > .05 ? `<div class="warn">${esc(t('lockOld', an.lockPct.toFixed(2)))}<br>${fixBtn}</div>` : '');
+  const ln = $('#lockNote'); ln.hidden = !(c.adapt === false && an.lockPct > .05);
+  if (!ln.hidden) ln.innerHTML = `<span>${esc(t('lockOld', an.lockPct.toFixed(2)))}</span>${fixBtn}`;
+  $$('[data-fixlock]').forEach(b => b.onclick = () => { for (const n of names()) P.pieces[n].adapt = true; pushHistory(); change('mold'); });
   applyLook();
 }
 // ---------- print weight & cost (shared module, see /mnt/project-files/costcalc) ----------
@@ -2369,20 +2401,23 @@ async function exportPictures(built, base, E) {
 const LK = 'chaqi-library-v1';
 const libGet = () => { try { return JSON.parse(localStorage.getItem(LK) || '[]'); } catch (e) { return []; } };
 const libSet = v => { try { localStorage.setItem(LK, JSON.stringify(v)); } catch (e) { } };
+let libUndo = null, libUndoT = 0;
 function renderLib() {
   const items = libGet(), host = $('#lib'); host.textContent = '';
-  if (!items.length) { host.innerHTML = `<p class="note">${esc(t('libEmpty'))}</p>`; return; }
+  if (libUndo) { const d = document.createElement('div'); d.className = 'libundo'; const s = document.createElement('span'); s.textContent = t('libRemoved', libUndo.it.name); const u = document.createElement('button'); u.textContent = t('libUndo');
+    u.onclick = () => { const v = libGet(); v.splice(Math.min(libUndo.i, v.length), 0, libUndo.it); libSet(v); libUndo = null; clearTimeout(libUndoT); renderLib(); }; d.append(s, u); host.append(d); }
+  if (!items.length) { host.insertAdjacentHTML('beforeend', `<p class="note">${esc(t('libEmpty'))}</p>`); return; }
   items.forEach((it, i) => {
     const d = document.createElement('div'), s = document.createElement('span'); s.textContent = it.name + ' · ' + t(it.design.kind === 'cup' ? 'kCup' : it.design.kind === 'set' ? 'kSet' : 'kGaiwan'); d.append(s);
-    const o = document.createElement('button'); o.textContent = t('libOpen'); o.onclick = () => { P = clone(it.design); pushHistory(); change('all'); };
-    const x = document.createElement('button'); x.textContent = t('libRemove'); x.onclick = () => { const v = libGet(); v.splice(i, 1); libSet(v); renderLib(); };
+    const o = document.createElement('button'); o.textContent = t('libOpen'); o.onclick = () => { const d = cleanDesign(clone(it.design)); if (!d) { flash(t('badFile')); return; } P = d; pushHistory(); change('all'); };
+    const x = document.createElement('button'); x.textContent = t('libRemove'); x.onclick = () => { const v = libGet(), [gone] = v.splice(i, 1); libSet(v); libUndo = { it: gone, i }; clearTimeout(libUndoT); libUndoT = setTimeout(() => { libUndo = null; renderLib(); }, 10000); renderLib(); };
     d.append(o, x); host.append(d);
   });
 }
 $('#save').addEventListener('click', () => { const v = libGet(); v.unshift({ name: P.name, design: clone(P) }); libSet(v.slice(0, 60)); renderLib(); });
 $('#importFile').addEventListener('change', async e => {
   const file = e.target.files[0]; if (!file) return;
-  try { const j = JSON.parse(await file.text()), d = j.design || j; if (!d.pieces || !d.kind) throw 0; P = d; pushHistory(); change('all'); }
+  try { const j = JSON.parse(await file.text()), d = j.design || j; const c = cleanDesign(d); if (!c) throw 0; P = c; pushHistory(); change('all'); }
   catch (err) { $('#exMsg').innerHTML = `<div class="warn">${esc(t('badFile'))}</div>`; }
   e.target.value = '';
 });
