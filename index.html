@@ -335,7 +335,9 @@ const PIECE = {
   lip: 0,
   rimH: 0, rimFlare: 0, rimCurve: 0, rimGroove: 0, rimLobes: 0, rimLobeDepth: 0, rimTwist: 0, rimWave: 0, rimWaveN: 6, footWave: 0, footWaveN: 3,
   spout: 0, spoutW: 22, spoutLift: 0, spoutDir: 0, // pouring lip (fairness pitcher): pulled out (mm), half-width (degrees), raised (mm) // rim band (fired mm) above the body, and rim relief
-  footLobes: 0, footRipple: 0, footTwist: 0, footBulge: 0,                         // foot relief and swelling (fired mm, degrees)                                             // rounded bead on the outside of the rim (fired mm)
+  footLobes: 0, footRipple: 0, footTwist: 0, footBulge: 0, stem: 0,  // stem: 0 straight cone, 1 slim stem that opens out at the foot
+  petals: 0, petalSlope: 26, rimArch: 0,              // petals: round scoops with a crisp line between (count; flank angle in degrees); rimArch: wavy rim drawn as small arches
+  dimples: 0, dimpleSize: 6, dimpleDepth: .25,        // hammered: shallow hollows that touch over the whole wall (0..1 cover; fired mm)                         // foot relief and swelling (fired mm, degrees)                                             // rounded bead on the outside of the rim (fired mm)
   footD: 30, footH: 5, footW: 2.4, recess: 3, footDraft: 6, footRound: .6, waist: 3, // foot ring (fired mm, degrees)
   wall: 1.6, rimWall: .9, rimTaper: .3,               // cast wall, wall at the rim (fired mm), taper zone (fraction of the body)
   footClean: .12, rimClean: .1,
@@ -547,12 +549,24 @@ function meridian(p) {
   const zb = t => fh + t * (H - fh);
   g.tb1 = tb1;
   const K = [];
-  if (!flat) { K.push({ r: 0, z: rd, t: -1 }, { r: rit, z: rd, t: -1, c: Math.min(.8, rd * .3, rit * .5) }, { r: rib, z: 0, t: -1, c: p.footRound }); }
+  const r0 = rbody(0), fb = p.footBulge || 0, st = clamp(p.stem || 0, 0, 1);
+  const rT = fh > .05 && r0 - rot > .3 ? rot : r0;
+  // foot side from the standing ring (s = 0) to the top of the foot (s = 1): straight, or a stem that opens out in a trumpet curve
+  const se = 1 + 3 * st, sa = .2 * st, sideR = s => Math.max(.5, rT + (rob - rT) * ((1 - sa) * Math.pow(1 - s, se) + sa * (1 - s)) + fb * Math.sin(Math.PI * s));
+  if (!flat && st > 0 && fh > 1) { // a hollow stem: the recess follows the outside at the foot-ring width
+    const fw = rob - rib, NS = 24, IN = [];
+    for (let i = 0; i <= NS; i++) { const z = rd * i / NS, s = z / fh, d = (sideR(Math.min(1, s + .01)) - sideR(Math.max(0, s - .01))) / (.02 * fh); IN.push({ r: Math.max(.4, sideR(s) - fw * Math.sqrt(1 + d * d)), z }); }
+    for (let i = 1; i < IN.length; i++) IN[i].r = Math.min(IN[i].r, IN[i - 1].r); // narrowing upward, so the base plate still pulls down
+    g.rib = IN[0].r; g.rit = IN[NS].r;
+    K.push({ r: 0, z: rd, t: -1 }, { r: IN[NS].r, z: rd, t: -1, c: Math.min(.8, rd * .3, IN[NS].r * .5) });
+    for (let i = NS - 1; i > 0; i--) K.push({ r: IN[i].r, z: IN[i].z, t: -1 });
+    K.push({ r: IN[0].r, z: 0, t: -1, c: p.footRound });
+  }
+  else if (!flat) { K.push({ r: 0, z: rd, t: -1 }, { r: rit, z: rd, t: -1, c: Math.min(.8, rd * .3, rit * .5) }, { r: rib, z: 0, t: -1, c: p.footRound }); }
   else K.push({ r: 0, z: 0, t: -1 });
   K.push({ r: rob, z: 0, t: -1, c: p.footRound });
-  const r0 = rbody(0), fb = p.footBulge || 0;
-  if (fb && fh > 1) { const rT = fh > .05 && r0 - rot > .3 ? rot : r0; for (let i = 1; i < 10; i++) { const s = i / 10; K.push({ r: Math.max(.5, rob + (rT - rob) * s + fb * Math.sin(Math.PI * s)), z: fh * s, t: -1 }); } } // swelling (+) or waisted (-) foot
-  if (fh > .05 && r0 - rot > .3) K.push({ r: rot, z: fh, t: -1, c: Math.min(1.2, fh * .3) });
+  if ((fb || st > 0) && fh > 1) { const n = st > 0 ? 24 : 10; for (let i = 1; i < n; i++) K.push({ r: sideR(i / n), z: fh * i / n, t: -1 }); } // swelling (+) or waisted (-) foot, or a stem
+  if (fh > .05 && r0 - rot > .3) K.push({ r: rot, z: fh, t: -1, c: Math.max(Math.min(1.2, fh * .3), st * Math.min(7, fh * .2, (r0 - rot) * 1.5)) }); // a stem runs softly into the bowl
   K.push({ r: r0, z: fh, t: 0, c: Math.max(0, p.waist) });
   // body: sampled by arc length
   const BN = 4000, bl = [0], step = .1; let prev = [rbody(0), zb(0)];
@@ -637,7 +651,7 @@ function innerCurve(M, wallAt) {
 }
 const secCache = new Map();
 function section(p) {
-  const key = JSON.stringify(['castMode', 'height', 'bodyH', 'rimH', 'rimFlare', 'rimCurve', 'rimGroove', 'footBulge', 'width', 'profile', 'lip', 'footD', 'footH', 'footW', 'recess', 'footDraft', 'footRound', 'waist', 'wall', 'rimWall', 'rimTaper', 'floor', 'innerRound', 'wellR', 'wellDepth'].map(k => p[k]));
+  const key = JSON.stringify(['castMode', 'height', 'bodyH', 'rimH', 'rimFlare', 'rimCurve', 'rimGroove', 'footBulge', 'stem', 'width', 'profile', 'lip', 'footD', 'footH', 'footW', 'recess', 'footDraft', 'footRound', 'waist', 'wall', 'rimWall', 'rimTaper', 'floor', 'innerRound', 'wellR', 'wellDepth'].map(k => p[k]));
   if (secCache.has(key)) return secCache.get(key);
   const S0 = meridian(p), M = S0.M, g = S0.g, wallAt = wallFn(p), solid = p.castMode !== 'drain';
   const V = solid ? solidVirtual(p, S0) : M;
@@ -693,6 +707,23 @@ function buildForm(p, NC = 160, NR = 200) {
   const rN = Math.round(p.rimLobes || 0), rA = (p.rimLobeDepth || 0), rT = (p.twist || 0) * Math.PI / 180; // rim lobes turn with the body's twist
   const rZone = g.rimH > .5 ? g.rimH : Math.min(10, .25 * (g.H - g.fh)), r0b = M.find(q => q.t >= 0) || M[0];
   const sA = Math.max(0, p.spout || 0), sW = Math.max(4, p.spoutW || 22) * Math.PI / 180, sD = (p.spoutDir || 0) * Math.PI / 180, sZone = Math.max(rZone, Math.min(.45 * (g.H - g.fh), 4 * sA + 6));
+  // petals (菊瓣): each petal a round arch across its width, petals meeting in a crisp line; the flank angle there is the petal slope.
+  // Arch a(x) = sqrt(c^2 - x^2) - sqrt(c^2 - 1) over x in [-1, 1], scaled by the petal half-width, so petals narrow toward the foot with the body.
+  const pN = Math.round(p.petals || 0), pS = Math.tan(clamp(p.petalSlope || 26, 5, 40) * Math.PI / 180), pC = Math.sqrt(1 + 1 / (pS * pS)), pTop = pC - Math.sqrt(pC * pC - 1);
+  const pTw = (p.twist || 0) * Math.PI / 180, pFc = Math.max(.04, p.footClean || 0), pRc = Math.max(0, p.rimClean || 0);
+  const petalAt = (th, t) => { const u = mod((th - pTw * t) * pN / TAU + .5, 1) * 2 - 1; return (Math.sqrt(pC * pC - u * u) - Math.sqrt(pC * pC - 1)) - pTop; }; // 0 on the petal crest, negative toward the line
+  // hammered (锤纹): rows of shallow round hollows, jittered, sized to overlap so they touch everywhere; where two meet they leave a soft ridge
+  const dCov = clamp(p.dimples || 0, 0, 1), dS = Math.max(2, p.dimpleSize || 6), dD = Math.max(0, p.dimpleDepth || 0), DR = [];
+  if (dCov > 0 && dD > 0) {
+    const rr = rng(p.seed * 7 + 101), zb0 = g.fh, zb1 = g.H, rowH = dS * .8;
+    for (let zr = zb0 - rowH * .5, row = 0; zr < zb1 + rowH; zr += rowH, row++) {
+      const qz = M.reduce((a, q) => q.t >= 0 && Math.abs(q.z - zr) < Math.abs(a.z - zr) ? q : a, M[M.length - 1]);
+      const n = Math.max(3, Math.round(TAU * Math.max(2, qz.r) / (dS * .9))), list = [];
+      for (let i = 0; i < n; i++) { if (rr() > dCov + .02) { rr(); rr(); rr(); continue; } list.push({ th: (i + (row % 2) * .5 + (rr() - .5) * .55) / n * TAU, z: zr + (rr() - .5) * rowH * .5, rad: dS * (.62 + rr() * .3), d: dD * (.65 + rr() * .5) }); }
+      DR.push({ z: zr, list });
+    }
+  }
+  const dimpleAt = (th, zf, rf) => { let m = 0; for (const row of DR) { if (Math.abs(row.z - zf) > dS * 1.3) continue; for (const d of row.list) { const dx = wrapPi(th - d.th) * rf, dz = zf - d.z, e = (dx * dx + dz * dz) / (d.rad * d.rad); if (e < 1) m = Math.max(m, d.d * (1 - e) * (1 - e * .35)); } } return m; };
   const footW = q => {
     if (!(fN > 0 && fA)) return 0;
     if (q.t >= 0) return 1 - sstep(g.fh, g.fh + 4, q.z);
@@ -710,6 +741,8 @@ function buildForm(p, NC = 160, NR = 200) {
     for (let i = 0; i < NC; i++) {
       const th = i / NC * TAU;
       let R = r * (q.t < 0 ? 1 : Math.exp(sampleField(field, th, q.t)));
+      if (pN > 0 && q.t >= 0) { const w = sstep(0, pFc, q.t) * (pRc > 0 ? 1 - sstep(1 - pRc, 1, q.t) : 1); if (w > 0) R *= 1 + w * (TAU / pN / 2) * petalAt(th, q.t); }
+      if (DR.length && q.t >= 0) { const w = sstep(0, Math.max(.06, pFc), q.t) * (1 - sstep(.93, 1, q.t)); if (w > 0) R -= k * w * dimpleAt(th, q.z, q.r); }
       if (wf > 0) R += k * wf * fA * (.5 + .5 * Math.cos(fN * (th - fT * uf)));
       if (wr > 0) R += k * wr * rA * (.5 + .5 * Math.cos(rN * (th - rT * q.t)));
       if (sA > 0 && q.t >= 0) { const d = wrapPi(th - sD) / sW; if (Math.abs(d) < 4) R += k * sA * Math.exp(-d * d) * Math.pow(sstep(g.H - sZone, g.H, q.z), 1.6); }
@@ -1277,10 +1310,12 @@ function zWarp(f) {
   if (!(rA > 0) && !(fA > 0) && !(sL > 0)) return null;
   const Ht = f.H, Rm = mouthMeanR(f), Zr = Math.max(2.5 * Math.max(rA, sL), Math.min(12 * k, .3 * (Ht - g.fh * k)));
   const Zb = Math.max(2.5 * fA, g.fh * k), rIn = (g.flat ? g.rob * .3 : g.rib * .45) * k, rOut = (g.flat ? g.rob * .75 : g.rib * .95) * k;
-  const rn = Math.round(p.rimLobes || 0) === rN ? 1 : 0; // a petal rim: the crests sit on the lobes
+  const rn = Math.round(p.rimLobes || 0) === rN || Math.round(p.petals || 0) === rN ? 1 : 0; // a petal rim: the crests sit on the lobes
+  const arch = clamp(p.rimArch || 0, 0, 1), aC = 1.12, aB = Math.sqrt(aC * aC - 1); // rim as a row of small arches: round tops, a notch where two petals meet
+  const archAt = a => { const u = mod(a * rN / TAU + .5, 1) * 2 - 1; return (Math.sqrt(aC * aC - u * u) - aB) / (aC - aB); };
   return (x, y, z) => {
     const r = Math.hypot(x, y), a = Math.atan2(y, x); let dz = 0;
-    if (rA > 0) { const w = z <= Ht ? sstep(Ht - Zr, Ht, z) : 1 - sstep(Ht, Ht + Zr, z); if (w > 0) dz += rA * w * sstep(.25 * Rm, .6 * Rm, r) * (.5 + .5 * Math.cos(rN * (a - tw * rn))); }
+    if (rA > 0) { const w = z <= Ht ? sstep(Ht - Zr, Ht, z) : 1 - sstep(Ht, Ht + Zr, z); if (w > 0) dz += rA * w * sstep(.25 * Rm, .6 * Rm, r) * (arch > 0 ? (1 - arch) * (.5 + .5 * Math.cos(rN * (a - tw * rn))) + arch * archAt(a - tw * rn) : .5 + .5 * Math.cos(rN * (a - tw * rn))); }
     if (sL > 0) { const w = z <= Ht ? sstep(Ht - Zr * 1.6, Ht, z) : 1 - sstep(Ht, Ht + Zr * 1.6, z), d = wrapPi(a - sD) / sW; if (w > 0 && Math.abs(d) < 4) dz += sL * w * sstep(.25 * Rm, .6 * Rm, r) * Math.exp(-d * d); }
     if (fA > 0) { const w = z >= 0 ? 1 - sstep(0, Zb, z) : sstep(-Zb, 0, z); if (w > 0) dz += fA * w * sstep(rIn, rOut, r) * (.5 + .5 * Math.cos(fN * a)); }
     return dz;
@@ -1329,12 +1364,12 @@ const CUPS = {
     shukou: { n: ['Constricted-rim bowl', '束口盏'], p: { bodyH: 50, width: 104, rimH: 8, rimFlare: 2.2, rimCurve: 0, rimGroove: .8, profile: [.33, .52, .66, .77, .855, .915, .955, .985, 1], footD: 36, footH: 6, footW: 4, recess: 3.5, wall: 2, rimWall: 1.1, seed: 15 } },
     // 卧足: no foot ring, the base is hollowed inward
     wozu: { n: ['Recessed-foot cup', '卧足杯'], p: { bodyH: 38, width: 74, profile: [.5, .68, .8, .87, .92, .95, .975, .99, 1], footD: 36, footH: 0, footW: 3.4, recess: 3, footRound: 1, waist: 0, wall: 1.3, rimWall: .7, floor: 2.2, seed: 16 } },
-    // 高足: a bowl on a tall stem, mouth slightly everted
-    gaozu: { n: ['Stem cup', '高足杯'], p: { bodyH: 40, width: 80, profile: [.34, .56, .71, .8, .86, .9, .925, .95, 1], footD: 40, footH: 40, footW: 2.6, recess: 36, footDraft: -10, waist: 3, wall: 1.4, rimWall: .7, floor: 2.2, seed: 17 } },
+    // 高足: a bowl on a slim stem that opens out at the foot and runs softly into the bowl, mouth slightly everted
+    gaozu: { n: ['Stem cup', '高足杯'], p: { bodyH: 40, width: 80, rimH: 4, rimFlare: 1.2, rimCurve: .4, profile: [.3, .56, .72, .81, .87, .91, .94, .97, 1], footD: 44, footH: 38, footW: 2.6, recess: 33, footDraft: -15, stem: 1, waist: 7, wall: 1.4, rimWall: .7, floor: 2.2, seed: 17 } },
     // 葵口: the rim cut into six mallow petals, with soft lobes down the body
-    kuikou: { n: ['Mallow-petal cup', '葵口杯'], p: { bodyH: 38, width: 78, profile: [.42, .6, .72, .8, .86, .9, .93, .96, 1], footD: 30, footH: 5, footW: 2.2, recess: 3, wall: 1.3, rimWall: .7, lobes: 6, lobeDepth: .04, lobeSharp: .7, rimClean: 0, rimLobes: 6, rimLobeDepth: 1, rimWave: 1.6, rimWaveN: 6, seed: 18 } },
+    kuikou: { n: ['Mallow-petal cup', '葵口杯'], p: { bodyH: 38, width: 78, profile: [.42, .6, .72, .8, .86, .9, .93, .96, 1], footD: 30, footH: 5, footW: 2.2, recess: 3, wall: 1.3, rimWall: .7, lobes: 6, lobeDepth: .04, lobeSharp: .7, rimClean: 0, rimLobes: 6, rimLobeDepth: 1, rimWave: 1.6, rimWaveN: 6, rimArch: .7, seed: 18 } },
     // 菊瓣: many narrow chrysanthemum petals, the rim scalloped with them
-    jupan: { n: ['Chrysanthemum cup', '菊瓣杯'], p: { bodyH: 34, width: 84, profile: [.42, .58, .7, .79, .86, .91, .945, .975, 1], footD: 32, footH: 5, footW: 2.2, recess: 3, wall: 1.3, rimWall: .7, lobes: 24, lobeDepth: .025, lobeSharp: .6, rimClean: 0, footClean: .16, rimLobes: 24, rimLobeDepth: .5, rimWave: .7, rimWaveN: 24, seed: 19 } },
+    jupan: { n: ['Chrysanthemum cup', '菊瓣杯'], p: { bodyH: 34, width: 84, profile: [.42, .58, .7, .79, .86, .91, .945, .975, 1], footD: 32, footH: 5, footW: 2.2, recess: 3, wall: 1.3, rimWall: .7, petals: 24, petalSlope: 26, rimClean: 0, footClean: .16, rimWave: .9, rimWaveN: 24, rimArch: 1, seed: 19 } },
     // 直筒: straight round wall, flat base
     zhitong: { n: ['Straight cup', '直筒杯'], p: { bodyH: 58, width: 66, profile: [.955, .975, .985, .99, .995, 1, 1, 1, 1], footD: 58, footH: 3, footW: 3, recess: 1.6, waist: 2.5, wall: 1.5, rimWall: .8, seed: 20 } },
     // 鸡心: open mouth, narrowing fast below it to a slim base and small ring foot, top-heavy like a chicken heart
@@ -1352,7 +1387,7 @@ const CUPS = {
     spiral: { n: ['Spiral flutes', '旋纹杯'], p: { height: 52, width: 72, profile: [.52, .62, .71, .78, .84, .89, .93, .97, 1], footD: 34, footH: 5, footW: 2.4, recess: 3, wall: 1.5, rimWall: .9, lobes: 18, lobeDepth: -.03, lobeSharp: 2.5, twist: 55, rimClean: .05, seed: 22 } },
     lightlines: { n: ['Light lines', '透光棱'], p: { height: 48, width: 72, profile: [.5, .61, .7, .78, .84, .89, .93, .97, 1], footD: 30, footH: 5, footW: 2.4, recess: 3, wall: 1, rimWall: .8, lobes: 12, lobeDepth: -.022, lobeSharp: 4, rimClean: 0, footClean: .15, insideFollows: false, seed: 23 } },
     bamboo: { n: ['Bamboo nodes', '竹节杯'], p: { height: 60, width: 64, profile: [.84, .87, .9, .92, .94, .96, .975, .99, 1], footD: 46, footH: 3, footW: 3, recess: 2, wall: 1.5, rimWall: .9, strata: 3, strataDepth: .025, smoothness: .5, rimClean: .12, seed: 24 } },
-    hammered: { n: ['Hammered', '锤纹杯'], p: { height: 46, width: 76, profile: [.55, .66, .75, .82, .88, .925, .96, .985, 1], footD: 34, footH: 4, footW: 2.6, recess: 2.8, wall: 1.5, rimWall: .9, bumps: 60, bumpSize: .07, bumpHeight: .02, smoothness: .35, seed: 25 } },
+    hammered: { n: ['Hammered', '锤纹杯'], p: { height: 46, width: 76, profile: [.55, .66, .75, .82, .88, .925, .96, .985, 1], footD: 34, footH: 4, footW: 2.6, recess: 2.8, wall: 1.5, rimWall: .9, dimples: 1, dimpleSize: 7, dimpleDepth: .38, insideFollows: false, seed: 25 } },
     pinched: { n: ['Pinched', '捏塑杯'], p: { height: 50, width: 72, profile: [.5, .62, .72, .8, .86, .91, .95, .98, 1], footD: 32, footH: 4, footW: 2.4, recess: 2.8, wall: 1.5, rimWall: .9, irregular: .35, detail: 2, asym: .45, asymSeed: 5, asymShape: true, rimClean: .04, seed: 26 } },
     folds: { n: ['Soft folds', '柔褶杯'], p: { height: 50, width: 76, profile: [.48, .6, .7, .78, .85, .9, .94, .975, 1], footD: 32, footH: 5, footW: 2.4, recess: 3, wall: 1.5, rimWall: .9, lobes: 6, lobeDepth: .08, lobeSharp: 2.5, twist: 30, rimClean: .03, seed: 27 } },
     twofaces: { n: ['Two faces', '双面杯'], p: { height: 52, width: 72, profile: [.55, .65, .74, .81, .87, .92, .95, .98, 1], footD: 34, footH: 4, footW: 2.4, recess: 2.8, wall: 1.5, rimWall: .9, face: 1, faceB: 'ribs', faceDir: 0, faceSoft: .1, faceBAmt: 1, seed: 28 } },
@@ -1365,23 +1400,23 @@ const CUPS = {
 };
 // Gaiwan sets: bowl, lid (in its casting position: knob down, rim up) and saucer.
 const GAIWAN_BASE = {
-  bowl: { height: 56, width: 102, profile: [.42, .55, .66, .75, .82, .88, .92, .955, 1], footD: 40, footH: 5, footW: 3, recess: 3.5, wall: 1.8, rimWall: 1, rimTaper: .25, floor: 2.2 },
+  bowl: { height: 56, width: 96, rimH: 9, rimFlare: 4.2, rimCurve: .7, profile: [.42, .55, .66, .75, .82, .88, .92, .955, 1], footD: 40, footH: 5, footW: 3, recess: 3.5, wall: 1.8, rimWall: 1, rimTaper: .25, floor: 2.2 },
   lid: { height: 22, width: 90, profile: [.3, .48, .62, .73, .82, .89, .94, .98, 1], footD: 26, footH: 6, footW: 2.6, recess: 4, wall: 1.6, rimWall: 1.1, rimTaper: .15, waist: 2, floor: 1.8, innerRound: 6, footClean: .1 },
-  saucer: { height: 16, width: 128, profile: [.5, .6, .7, .78, .85, .9, .94, .97, 1], footD: 72, footH: 4, footW: 3, recess: 2, wall: 2, rimWall: 1.4, rimTaper: .2, waist: 4, floor: 4, innerRound: 3 },
+  saucer: { height: 19, width: 116, profile: [.6, .64, .675, .71, .745, .785, .835, .9, 1], footD: 62, footH: 4, footW: 3, recess: 2, wall: 2, rimWall: 1.4, rimTaper: .2, waist: 4, floor: 4, innerRound: 3 },
 };
 const GAIWANS = {
   classic: {
     jingdian: { n: ['Classic gaiwan', '经典盖碗'], s: {} },
-    large: { n: ['Large gaiwan', '大盖碗'], s: { bowl: { height: 64, width: 112, footD: 44 }, lid: { height: 24 }, saucer: { width: 140, footD: 80 } } },
-    small: { n: ['Small gaiwan', '小盖碗'], s: { bowl: { height: 48, width: 90, footD: 36, profile: [.45, .58, .69, .77, .84, .89, .93, .96, 1] }, lid: { height: 19, footD: 23 }, saucer: { width: 112, footD: 64 } } },
-    straight: { n: ['Straight-wall gaiwan', '直身盖碗'], s: { bowl: { height: 58, width: 98, profile: [.62, .7, .76, .8, .83, .86, .89, .94, 1], footD: 50, waist: 5 }, lid: { profile: [.34, .52, .66, .77, .85, .91, .95, .98, 1] } } },
-    deep: { n: ['High-shoulder gaiwan', '高肩盖碗'], s: { bowl: { height: 62, width: 100, profile: [.4, .58, .72, .82, .88, .91, .93, .96, 1] }, lid: { height: 24 } } },
+    large: { n: ['Large gaiwan', '大盖碗'], s: { bowl: { height: 64, width: 106, footD: 44 }, lid: { height: 24 }, saucer: { width: 128, footD: 68 } } },
+    small: { n: ['Small gaiwan', '小盖碗'], s: { bowl: { height: 48, width: 85, rimFlare: 3.6, footD: 36, profile: [.45, .58, .69, .77, .84, .89, .93, .96, 1] }, lid: { height: 19, footD: 23 }, saucer: { width: 102, footD: 54 } } },
+    straight: { n: ['Straight-wall gaiwan', '直身盖碗'], s: { bowl: { height: 58, width: 93, profile: [.62, .7, .76, .8, .83, .86, .89, .94, 1], footD: 50, waist: 5 }, lid: { profile: [.34, .52, .66, .77, .85, .91, .95, .98, 1] } } },
+    deep: { n: ['High-shoulder gaiwan', '高肩盖碗'], s: { bowl: { height: 62, width: 95, profile: [.4, .58, .72, .82, .88, .91, .93, .96, 1] }, lid: { height: 24 } } },
   },
   modern: {
     lotus: { n: ['Lotus petals', '莲瓣盖碗'], s: { bowl: { lobes: 8, lobeDepth: .05, lobeSharp: .7, footClean: .16 }, lid: { lobes: 8, lobeDepth: .05, lobeSharp: .7 } } },
     fluted: { n: ['Fluted', '凹棱盖碗'], s: { bowl: { lobes: 20, lobeDepth: -.025, lobeSharp: 2.5 }, lid: { lobes: 20, lobeDepth: -.025, lobeSharp: 2.5 } } },
     facet: { n: ['Faceted', '切面盖碗'], s: { bowl: { sides: 8, facet: 1, smoothness: .45, footClean: .14 }, lid: { sides: 8, facet: 1, smoothness: .45 }, saucer: { sides: 8, facet: 1, smoothness: .45 } } },
-    hammered: { n: ['Hammered', '锤纹盖碗'], s: { bowl: { bumps: 60, bumpSize: .07, bumpHeight: .018, smoothness: .35 }, lid: { bumps: 30, bumpSize: .1, bumpHeight: .02, smoothness: .35 } } },
+    hammered: { n: ['Hammered', '锤纹盖碗'], s: { bowl: { dimples: 1, dimpleSize: 8, dimpleDepth: .38, insideFollows: false }, lid: { dimples: 1, dimpleSize: 7, dimpleDepth: .32, insideFollows: false } } },
     rings: { n: ['Bowstring rings', '弦纹盖碗'], s: { bowl: { strata: 4, strataDepth: .012, footClean: .15 }, lid: { strata: 2, strataDepth: .015 } } },
   },
 };
@@ -1404,8 +1439,8 @@ const LANG = {
   height: ['Height', '高度'], bodyH: ['Body height', '器身高度'], widthBody: ['Body diameter at the rim band', '口沿带下器身直径'],
   totalH: ['Total height {0} mm = foot {1} + body {2}{3}. Each part keeps its size when you change another.', '总高 {0} 毫米 = 足 {1} + 器身 {2}{3}。调整一部分时，其他部分尺寸不变。'], plusRim: [' + rim band {0}', ' + 口沿带 {0}'],
   hRimShape: ['Rim band and rim relief', '口沿带与口沿纹饰'], hFootShape: ['Foot shape and relief', '足形与足部纹饰'],
-  rimH: ['Rim band height', '口沿带高度'], rimFlare: ['Rim band flare', '口沿外撇'], rimCurve: ['Flare curve', '撇口曲线'], rimLobes: ['Rim lobes', '口沿瓣数'], rimLobeDepth: ['Rim lobe depth', '口沿瓣深'], rimGroove: ['Groove under the lip (束口)', '口沿下束线（束口）'], rimWave: ['Wavy rim edge', '波浪口沿'], rimWaveN: ['Rim waves', '口沿波数'], footWave: ['Wavy foot edge', '波浪足沿'], footWaveN: ['Foot points', '足点数'], rimNote: ['The rim band carries the body\'s surface relief and twist. A wavy rim edge lines up with the rim lobes when the counts match.', '口沿带延续器身纹饰与扭转。口沿波数与瓣数相同时，波峰对准花瓣。'],
-  footBulge: ['Foot side', '足墙形状'], footLobes: ['Foot lobes', '足瓣数'], footRipple: ['Foot ripple depth', '足部波纹深度'], footTwist: ['Foot twist', '足部扭转'],
+  rimH: ['Rim band height', '口沿带高度'], rimFlare: ['Rim band flare', '口沿外撇'], rimCurve: ['Flare curve', '撇口曲线'], rimLobes: ['Rim lobes', '口沿瓣数'], rimLobeDepth: ['Rim lobe depth', '口沿瓣深'], rimGroove: ['Groove under the lip (束口)', '口沿下束线（束口）'], rimWave: ['Wavy rim edge', '波浪口沿'], rimWaveN: ['Rim waves', '口沿波数'], rimArch: ['Arched rim (petal tops)', '花口圆弧（瓣顶）'], footWave: ['Wavy foot edge', '波浪足沿'], footWaveN: ['Foot points', '足点数'], rimNote: ['The rim band carries the body\'s surface relief and twist. A wavy rim edge lines up with the rim lobes when the counts match.', '口沿带延续器身纹饰与扭转。口沿波数与瓣数相同时，波峰对准花瓣。'],
+  stem: ['Stem curve', '高足弧线'], footBulge: ['Foot side', '足墙形状'], footLobes: ['Foot lobes', '足瓣数'], footRipple: ['Foot ripple depth', '足部波纹深度'], footTwist: ['Foot twist', '足部扭转'],
   flareOut: ['out {0} mm', '外撇 {0} 毫米'], flareIn: ['in {0} mm', '内收 {0} 毫米'], straight: ['straight', '直'], cTrumpet: ['trumpet', '喇叭形'], cBell: ['rounded', '圆润'], cEven: ['even', '匀'],
   petalsOut: ['petals {0} mm', '花瓣 {0} 毫米'], pinchIn: ['pinched {0} mm', '内捏 {0} 毫米'], swell: ['swelling {0} mm', '外鼓 {0} 毫米'], waisted: ['waisted {0} mm', '内收 {0} 毫米'], width: ['Rim diameter', '口径'], depthRatio: ['Depth / width', '椭圆比'], lidHeight: ['Lid height', '盖高'],
   lip: ['Rolled lip', '唇边'], wall: ['Wall', '壁厚'], rimWall: ['Wall at rim', '口沿壁厚'], rimTaper: ['Thinning zone', '渐薄范围'],
@@ -1419,8 +1454,8 @@ const LANG = {
   followOn: ['Even wall: the relief is felt inside too. Where the core would catch, the wall is thickened a little.', '等壁厚：内壁同样有纹。模芯会卡住的地方，壁会略微加厚。'],
   followOff: ['Smooth inside: the relief changes the wall thickness, so it shows as light and shade when held to the light.', '内壁光滑：纹饰改变壁厚，对光可见明暗纹理。'],
   followDrain: ['Drain casting: the inside always follows the outside.', '倒浆注浆：内壁总是随外形。'],
-  twist: ['Twist', '扭转'], lobes: ['Ribs / lobes', '棱 / 瓣'], lobeDepth: ['Depth', '深度'], lobeSharp: ['Sharpness', '锐度'], sides: ['Facets', '切面'], facet: ['Facet amount', '切面强度'],
-  irregular: ['Organic wobble', '手作感'], detail: ['Wobble scale', '起伏尺度'], bumps: ['Nodules / hammer', '乳钉 / 锤纹'], bumpSize: ['Nodule size', '大小'], bumpHeight: ['Nodule height', '高度'],
+  twist: ['Twist', '扭转'], lobes: ['Ribs / lobes', '棱 / 瓣'], lobeDepth: ['Depth', '深度'], lobeSharp: ['Sharpness', '锐度'], petals: ['Petals (crisp)', '花瓣（清晰）'], petalSlope: ['Petal edge angle', '瓣间夹角'], sides: ['Facets', '切面'], facet: ['Facet amount', '切面强度'],
+  irregular: ['Organic wobble', '手作感'], detail: ['Wobble scale', '起伏尺度'], bumps: ['Nodules', '乳钉'], bumpSize: ['Nodule size', '大小'], bumpHeight: ['Nodule height', '高度'], dimples: ['Hammer marks', '锤痕'], dimpleSize: ['Hammer mark size', '锤痕大小'], dimpleDepth: ['Hammer mark depth', '锤痕深度'],
   strata: ['Rings', '弦纹'], strataDepth: ['Ring depth', '弦纹深度'], lean: ['Lean', '倾斜'], leanDir: ['Lean direction', '倾斜方向'], push: ['Swell', '鼓起'], pushDir: ['Swell direction', '方向'], pushHeight: ['Swell height', '位置'], seed: ['Variation', '变化'],
   hZones: ['Clean zones', '素面区'], footClean: ['Plain above foot', '足上素面'], rimClean: ['Plain below rim', '口下素面'],
   hIrr: ['Irregularity', '不规则'], bMix: ['Random mix', '随机组合'], bIrrOff: ['Reset irregularity', '重置'], hFace: ['Two faces', '双面'], secondFace: ['Second face', '另一面'],
@@ -1532,7 +1567,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 
 // ---------- design state ----------
 const PK = TC.PIECE;
-const SURF_KEYS = ['seed', 'lobes', 'lobeDepth', 'lobeSharp', 'twist', 'irregular', 'detail', 'bumps', 'bumpSize', 'bumpHeight', 'strata', 'strataDepth', 'sides', 'facet', 'smoothness', 'face', 'faceDir', 'faceSoft', 'faceB', 'faceBAmt', 'bandBase', 'bandMid', 'bandTop', 'bandLow', 'bandHigh', 'bandSoft', 'asym', 'asymSeed', 'asymShape', 'insideFollows', 'footClean', 'rimClean'];
+const SURF_KEYS = ['seed', 'lobes', 'lobeDepth', 'lobeSharp', 'twist', 'irregular', 'detail', 'bumps', 'bumpSize', 'bumpHeight', 'strata', 'strataDepth', 'sides', 'facet', 'smoothness', 'face', 'faceDir', 'faceSoft', 'faceB', 'faceBAmt', 'bandBase', 'bandMid', 'bandTop', 'bandLow', 'bandHigh', 'bandSoft', 'asym', 'asymSeed', 'asymShape', 'insideFollows', 'footClean', 'rimClean', 'petals', 'petalSlope', 'dimples', 'dimpleSize', 'dimpleDepth'];
 const IRR_KEYS = ['face', 'faceDir', 'faceSoft', 'faceB', 'faceBAmt', 'bandBase', 'bandMid', 'bandTop', 'bandLow', 'bandHigh', 'bandSoft', 'asym', 'asymSeed', 'asymShape'];
 const clone = o => JSON.parse(JSON.stringify(o));
 // foot, body and rim band are absolute (fired mm); the total height is their sum. Older designs stored only the total.
@@ -1558,7 +1593,7 @@ function setDesign(key, keepG) { // a matching set: cup + coaster, fairness pitc
 let P = cupDesign('ruoshen');
 const KIND_NAMES = { cup: ['cup'], gaiwan: ['saucer', 'bowl', 'lid'], set: ['coaster', 'cup', 'pitcher', 'saucer', 'bowl', 'lid'] };
 const names = (d = P) => KIND_NAMES[d.kind];
-const STYLE_KEYS = ['footLobes', 'footRipple', 'footTwist', 'footWave', 'footWaveN', 'rimLobes', 'rimLobeDepth', 'rimWave', 'rimWaveN'], RIM_STYLE = ['rimLobes', 'rimLobeDepth', 'rimWave', 'rimWaveN'];
+const STYLE_KEYS = ['footLobes', 'footRipple', 'footTwist', 'footWave', 'footWaveN', 'rimLobes', 'rimLobeDepth', 'rimWave', 'rimWaveN', 'rimArch'], RIM_STYLE = ['rimLobes', 'rimLobeDepth', 'rimWave', 'rimWaveN', 'rimArch'];
 const GROUPS = { cup: [['cup']], gaiwan: [['saucer', 'bowl', 'lid']], set: [['coaster', 'cup'], ['pitcher'], ['saucer', 'bowl', 'lid']] };
 const groupOf = (n, d = P) => GROUPS[d.kind].find(g => g.includes(n)) || [n];
 const cur = () => P.pieces[P.active];
@@ -1587,16 +1622,18 @@ const SL = {
   rim: [['wall', .4, 4, .05, mm(2)], ['rimWall', .3, 3, .05, mm(2)], ['rimTaper', .02, 1, .01, pct], ['lip', 0, 3, .1, v => v ? mm(1)(v) : t('none')]],
   spout: [['spout', 0, 20, .1, v => +v ? mm(1)(v) : t('off')], ['spoutW', 8, 50, 1, v => v + '°'], ['spoutLift', 0, 10, .1, v => +v ? mm(1)(v) : t('off')], ['spoutDir', 0, 359, 1, v => v + '°']],
   rimshape: [['rimH', 0, 40, .5, v => +v ? mm(1)(v) : t('none')], ['rimFlare', -15, 25, .1, v => +v > 0 ? t('flareOut', (+v).toFixed(1)) : +v < 0 ? t('flareIn', (-v).toFixed(1)) : t('straight')], ['rimCurve', -1.5, 1.5, .05, v => +v > .1 ? t('cTrumpet') : +v < -.1 ? t('cBell') : t('cEven')],
-    ['rimGroove', 0, 2, .05, v => +v ? mm(2)(v) : t('off')], ['rimLobes', 0, 24, 1, v => +v ? v : t('off')], ['rimLobeDepth', -4, 6, .05, v => +v > 0 ? t('petalsOut', (+v).toFixed(1)) : +v < 0 ? t('pinchIn', (-v).toFixed(1)) : t('off')], ['rimWave', 0, 8, .1, v => +v ? mm(1)(v) : t('off')], ['rimWaveN', 2, 16, 1, v => v]],
-  footshape: [['footBulge', -10, 10, .1, v => +v > 0 ? t('swell', (+v).toFixed(1)) : +v < 0 ? t('waisted', (-v).toFixed(1)) : t('straight')], ['footLobes', 0, 24, 1, v => +v ? v : t('off')], ['footRipple', 0, 6, .05, v => +v ? mm(2)(v) : t('off')], ['footTwist', -180, 180, 1, v => v + '°'], ['footWave', 0, 6, .1, v => +v ? mm(1)(v) : t('off')], ['footWaveN', 3, 12, 1, v => v]],
+    ['rimGroove', 0, 2, .05, v => +v ? mm(2)(v) : t('off')], ['rimLobes', 0, 24, 1, v => +v ? v : t('off')], ['rimLobeDepth', -4, 6, .05, v => +v > 0 ? t('petalsOut', (+v).toFixed(1)) : +v < 0 ? t('pinchIn', (-v).toFixed(1)) : t('off')], ['rimWave', 0, 8, .1, v => +v ? mm(1)(v) : t('off')], ['rimWaveN', 2, 32, 1, v => v], ['rimArch', 0, 1, .05, v => +v ? pct(v) : t('off')]],
+  footshape: [['stem', 0, 1, .05, v => +v ? pct(v) : t('off')], ['footBulge', -10, 10, .1, v => +v > 0 ? t('swell', (+v).toFixed(1)) : +v < 0 ? t('waisted', (-v).toFixed(1)) : t('straight')], ['footLobes', 0, 24, 1, v => +v ? v : t('off')], ['footRipple', 0, 6, .05, v => +v ? mm(2)(v) : t('off')], ['footTwist', -180, 180, 1, v => v + '°'], ['footWave', 0, 6, .1, v => +v ? mm(1)(v) : t('off')], ['footWaveN', 3, 12, 1, v => v]],
   foot: [['footD', 6, 200, .5, mm(1)], ['footH', 0, 60, .5, mm(1)], ['footW', .5, 40, .1, mm(1)], ['recess', 0, 40, .1, v => v ? mm(1)(v) : t('none')], ['footDraft', -20, 30, .5, v => v + '°'], ['footRound', 0, 3, .1, mm(1)], ['waist', 0, 15, .5, mm(1)]],
   inside: [['floor', .6, 8, .1, mm(1)], ['innerRound', 0, 15, .5, mm(1)]],
   fit: [['lidDrop', 3, 25, .5, mm(1), 'fit'], ['lidGap', 0, 2, .05, mm(2), 'fit'], ['wellGap', 0, 4, .1, mm(1), 'fit'], ['wellDepth', 0, 8, .1, mm(1), 'fit']],
   surface: [['smoothness', 0, 1, .01, pct]],
   sculpt: [['twist', -360, 360, 1, v => v + '°'], ['lobes', 0, 40, 1, v => v], ['lobeDepth', -.15, .2, .002, v => v < 0 ? t('flutes', Math.round(-v * 100)) : v > 0 ? pct(v) : t('off')], ['lobeSharp', .5, 6, .1, v => (+v).toFixed(1)],
+    ['petals', 0, 40, 1, v => +v ? v : t('off')], ['petalSlope', 10, 35, 1, v => v + '°'],
     ['sides', 0, 12, 1, v => v < 3 ? t('round') : t('nSides', v)], ['facet', 0, 1, .01, pct],
     ['irregular', 0, .8, .01, pct], ['detail', 1, 6, 1, v => LANG.scales[LI()][v]],
     ['bumps', 0, 80, 1, v => v], ['bumpSize', .04, .45, .01, pct], ['bumpHeight', 0, .3, .005, v => (v * 100).toFixed(1) + '%'],
+    ['dimples', 0, 1, .05, v => +v ? pct(v) : t('off')], ['dimpleSize', 2, 14, .5, mm(1)], ['dimpleDepth', .05, .6, .01, mm(2)],
     ['strata', 0, 14, 1, v => v], ['strataDepth', 0, .06, .001, v => (v * 100).toFixed(1) + '%'],
     ['lean', 0, .4, .01, pct], ['leanDir', 0, 359, 1, v => v + '°'], ['push', -.3, .4, .01, pct], ['pushDir', 0, 359, 1, v => v + '°'], ['pushHeight', 0, 1, .01, pct],
     ['seed', 1, 99, 1, v => '#' + v]],
@@ -1943,14 +1980,14 @@ function rebuild() {
   drawProfile();
   if (!renderer) return;
   const res = fine ? [160, 170] : [96, 100];
-  forms = {}; for (const n of names()) forms[n] = getForm(n, EFF[n], n === P.active ? res[0] : Math.min(res[0], 128), n === P.active ? res[1] : Math.min(res[1], 130));
+  forms = {}; for (const n of names()) forms[n] = getForm(n, EFF[n], n === P.active ? Math.max(res[0], Math.min(400, Math.round(EFF[n].petals || 0) * (fine ? 14 : 8))) : Math.min(res[0], 128), n === P.active ? res[1] : Math.min(res[1], 130));
   showScene(); updateInfo();
 }
 function runAnalysis() {
   if (!form() || !renderer) return; $('#busy').textContent = t('loading'); $('#busy').hidden = false;
   setTimeout(() => {
     EFF = effective();
-    const f = TC.buildForm(EFF[P.active], 160, 170); an = TC.analyze(f); forms[P.active] = f; needAnalyze = false; $('#busy').hidden = true;
+    const f = TC.buildForm(EFF[P.active], Math.max(160, Math.min(400, Math.round(EFF[P.active].petals || 0) * 14)), 170); an = TC.analyze(f); forms[P.active] = f; needAnalyze = false; $('#busy').hidden = true;
     showScene(); updateInfo(); updateMoldPanel();
   }, 10);
 }
